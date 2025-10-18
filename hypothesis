@@ -1,0 +1,262 @@
+# HIT140 Assessment 2 Group 20 Darwin
+# Aryan Rayamajhi 
+# Samir Rimal       
+# Rohan Baniya
+# Sakar Khadka
+#script3 hypothesis testing more simple
+
+# Loads the cleaned CSV files
+# Runs the hypothesis tests for:
+# A) Rat presence and bat risk / hesitation / success
+# B) Season (Winter vs Spring) effects
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from scipy.stats import ttest_ind, chi2_contingency, mannwhitneyu
+import warnings
+warnings.filterwarnings('ignore')
+
+print("SCRIPT 3: HYPOTHESIS TESTING ")
+
+
+#Loading cleaned data files
+
+bat_data = pd.read_csv('dataset1_cleaned.csv')   # dataset1 → bats
+rat_data = pd.read_csv('dataset2_cleaned.csv')   # dataset2 → rats
+
+# Making sure season 
+
+
+SEASON_NAMES = {1: 'Summer', 2: 'Autumn', 3: 'Winter', 4: 'Spring'}
+
+if 'season' in bat_data.columns and np.issubdtype(bat_data['season'].dtype, np.number):
+    bat_data['season'] = bat_data['season'].map(SEASON_NAMES)
+
+if 'season' in rat_data.columns and np.issubdtype(rat_data['season'].dtype, np.number):
+    rat_data['season'] = rat_data['season'].map(SEASON_NAMES)
+
+#Running all hypothesis tests
+
+def do_tests(bats: pd.DataFrame, rats: pd.DataFrame):
+    """Running all tests with safe checks """
+
+    print("INVESTIGATION A: Do bats perceive rats as predators?")
+    
+
+    # A1: Risk vs rat presence
+    print("\nTEST 1: Risk Behavior vs Rat Presence")
+    # New flag column:if rat is here (time >= 0), else 0
+    bats['rat_now'] = (bats['seconds_after_rat_arrival'] >= 0).astype(int)
+
+    # If only one value, we cannot compare two groups
+    if bats['rat_now'].nunique() < 2:
+        print("Only one group in 'rat_now' skipping TEST 1 and TEST 2.")
+        chi2 = p_value = dof = None
+        t_stat = p_val = None
+    else:
+        # Cross-tab: rat presence vs risk
+        tab_risk = pd.crosstab(bats['rat_now'], bats['risk'])
+        print("Table:")
+        print(tab_risk)
+
+        #If the table is empty for any reason, skip safely
+        if tab_risk.size == 0 or 0 in tab_risk.shape:
+            print("Empty table skipping TEST 1.")
+            chi2 = p_value = dof = None
+        else:
+            chi2, p_value, dof, _ = chi2_contingency(tab_risk)
+            print(f"Chi-square: χ2({dof}) = {chi2:.3f}, p = {p_value:.4f}")
+            if p_value < 0.05:
+                print("SIGNIFICANT: Risk behavior changes when rats are present")
+            else:
+                print("NOT SIGNIFICANT: No clear difference")
+
+        #A2: Hesitation by rat presence
+        print("\nTEST 2: Hesitation Time (Rat Present vs Absent)")
+        wait_yes = bats.loc[bats['rat_now'] == 1, 'bat_landing_to_food'].dropna()
+        wait_no  = bats.loc[bats['rat_now'] == 0, 'bat_landing_to_food'].dropna()
+
+        if len(wait_yes) == 0 or len(wait_no) == 0:
+            print("One group empty skipping TEST 2.")
+            t_stat = p_val = None
+        else:
+            t_stat, p_val = ttest_ind(wait_yes, wait_no, equal_var=False)
+            print(f"Welch t-test: t = {t_stat:.3f}, p = {p_val:.4f}")
+            print(f"Mean hesitation (rat here): {wait_yes.mean():.2f}s")
+            print(f"Mean hesitation (no rat): {wait_no.mean():.2f}s")
+            if p_val < 0.05:
+                print("SIGNIFICANT: Bats wait longer when rats are present")
+            else:
+                print("NOT SIGNIFICANT: Waiting time similar")
+
+    #Success vs risk type
+    print("\nTEST 3: Success Rate (Risk vs No Risk)")
+    mean_success_risk = bats.loc[bats['risk'] == 1, 'reward'].mean()
+    mean_success_safe = bats.loc[bats['risk'] == 0, 'reward'].mean()
+    print(f"Success (Risk): {mean_success_risk:.3f}")
+    print(f"Success (No Risk): {mean_success_safe:.3f}")
+
+    tab_success = pd.crosstab(bats['risk'], bats['reward'])
+    if tab_success.size == 0 or 0 in tab_success.shape:
+        print("Empty success table skipping chi-square.")
+        chi2_success = p_success = dof_success = None
+    else:
+        chi2_success, p_success, dof_success, _ = chi2_contingency(tab_success)
+        print(f"Chi-square: χ²({dof_success}) = {chi2_success:.3f}, p = {p_success:.4f}")
+
+    #Investigation B: season effects
+   
+    print("INVESTIGATION B: Seasonal Behavior Changes")
+    
+
+    # Only Winter and Spring 
+    winter_spring = bats[bats['season'].isin(['Winter', 'Spring'])]
+
+    #Risk by season
+    print("\nTEST 4: Risk Behavior (Winter vs Spring)")
+    if winter_spring.empty:
+        print("No Winter/Spring rows skipping TEST 4 and TEST 5.")
+        chi2_season = p_season = dof_season = None
+        t_season = p_season_wait = None
+    else:
+        tab_season_risk = pd.crosstab(winter_spring['season'], winter_spring['risk'])
+        print("Table:")
+        print(tab_season_risk)
+
+        if tab_season_risk.size == 0 or 0 in tab_season_risk.shape:
+            print("Empty seasonal table → skipping TEST 4.")
+            chi2_season = p_season = dof_season = None
+        else:
+            chi2_season, p_season, dof_season, _ = chi2_contingency(tab_season_risk)
+            print(f"Chi-square: χ²({dof_season}) = {chi2_season:.3f}, p = {p_season:.4f}")
+            if p_season < 0.05:
+                print("SIGNIFICANT: Risk behavior differs by season")
+            else:
+                print("NOT SIGNIFICANT: No seasonal difference")
+
+        #Hesitation by season
+        print("\nTEST 5: Hesitation Time (Winter vs Spring)")
+        wait_winter = winter_spring.loc[winter_spring['season'] == 'Winter', 'bat_landing_to_food'].dropna()
+        wait_spring = winter_spring.loc[winter_spring['season'] == 'Spring', 'bat_landing_to_food'].dropna()
+
+        if len(wait_winter) == 0 or len(wait_spring) == 0:
+            print("One seasonal group empty → skipping TEST 5.")
+            t_season = p_season_wait = None
+        else:
+            t_season, p_season_wait = ttest_ind(wait_winter, wait_spring, equal_var=False)
+            print(f"Welch t-test: t = {t_season:.3f}, p = {p_season_wait:.4f}")
+            print(f"Mean hesitation - Winter: {wait_winter.mean():.2f}s")
+            print(f"Mean hesitation - Spring: {wait_spring.mean():.2f}s")
+
+    #Rat activity by season (dataset2)
+    print("\nTEST 6: Rat Activity by Season")
+    if 'season' in rats.columns:
+        winter_spring_rats = rats[rats['season'].isin(['Winter', 'Spring'])]
+        if winter_spring_rats.empty:
+            print("No Winter/Spring in dataset2 skipping TEST 6.")
+            u_stat = p_rats = None
+        else:
+            rats_winter = winter_spring_rats.loc[winter_spring_rats['season'] == 'Winter', 'rat_arrival_number']
+            rats_spring = winter_spring_rats.loc[winter_spring_rats['season'] == 'Spring', 'rat_arrival_number']
+
+            if len(rats_winter) == 0 or len(rats_spring) == 0:
+                print("One seasonal rat group empty skipping TEST 6.")
+                u_stat = p_rats = None
+            else:
+                u_stat, p_rats = mannwhitneyu(rats_winter, rats_spring)
+                print(f"Mann-Whitney U: U = {u_stat:.3f}, p = {p_rats:.4f}")
+                print(f"Median rats - Winter: {rats_winter.median()}")
+                print(f"Median rats - Spring: {rats_spring.median()}")
+                if p_rats < 0.05:
+                    print("SIGNIFICANT: Rat activity differs by season")
+                else:
+                    print("NOT SIGNIFICANT: No seasonal difference")
+    else:
+        print("No 'season' column in dataset2 skipping TEST 6.")
+        u_stat = p_rats = None
+
+    #Return results
+    return {
+        'A': {
+            'risk_vs_rat': (chi2, p_value) if 'chi2' in locals() else None,
+            'hesitation': (t_stat, p_val) if 't_stat' in locals() else None,
+            'success': (chi2_success, p_success) if 'chi2_success' in locals() else None
+        },
+        'B': {
+            'risk_season': (chi2_season, p_season) if 'chi2_season' in locals() else None,
+            'hesitation_season': (t_season, p_season_wait) if 't_season' in locals() else None,
+            'rat_season': (u_stat, p_rats)
+        }
+    }
+
+
+#Running the tests
+
+all_results = do_tests(bat_data, rat_data)
+
+
+#Making the graphs (2x3)
+
+figure, panels = plt.subplots(2, 3, figsize=(18, 12))
+
+#Graph A1: Risk by rat presence
+if 'rat_now' in bat_data.columns and bat_data['rat_now'].nunique() >= 1:
+    mean_risk = bat_data.groupby('rat_now')['risk'].mean()
+    xlabels = ['No Rat', 'Rat Present'] if set(mean_risk.index) == {0, 1} else [f"Group {i}" for i in mean_risk.index]
+    panels[0,0].bar(range(len(mean_risk.values)), mean_risk.values)
+    panels[0,0].set_xticks(range(len(mean_risk.values)))
+    panels[0,0].set_xticklabels(xlabels)
+    panels[0,0].set_title('Risk-Taking by Rat Presence')
+    panels[0,0].set_ylabel('Proportion Risk')
+
+#Graph A2: Hesitation by rat presence
+if 'rat_now' in bat_data.columns and bat_data['rat_now'].nunique() >= 1:
+    try:
+        sns.boxplot(data=bat_data, x='rat_now', y='bat_landing_to_food', ax=panels[0,1])
+        panels[0,1].set_title('Hesitation Time by Rat Presence')
+        panels[0,1].set_xlabel('Rat Present')
+        panels[0,1].set_ylabel('Hesitation (s)')
+        panels[0,1].set_xticklabels(['No', 'Yes'] if set(bat_data['rat_now'].unique()) == {0, 1} else [str(x) for x in sorted(bat_data['rat_now'].unique())])
+    except Exception:
+        panels[0,1].text(0.5, 0.5, 'Not enough groups', ha='center')
+
+#Graph A3:Success by risk type
+success_means = bat_data.groupby('risk')['reward'].mean()
+panels[0,2].bar(['No Risk', 'Risk'], success_means.values)
+panels[0,2].set_title('Success Rate by Risk')
+panels[0,2].set_ylabel('Success Rate')
+
+#Graph: Risk by season
+winter_spring_plot = bat_data[bat_data['season'].isin(['Winter', 'Spring'])] if 'season' in bat_data.columns else pd.DataFrame()
+if not winter_spring_plot.empty:
+    risk_by_season = winter_spring_plot.groupby('season')['risk'].mean()
+    panels[1,0].bar(risk_by_season.index, risk_by_season.values)
+    panels[1,0].set_title('Risk by Season')
+    panels[1,0].set_ylabel('Proportion Risk')
+
+#Graph: Hesitation by season
+if not winter_spring_plot.empty:
+    try:
+        sns.boxplot(data=winter_spring_plot, x='season', y='bat_landing_to_food', ax=panels[1,1])
+        panels[1,1].set_title('Hesitation by Season')
+        panels[1,1].set_ylabel('Hesitation (s)')
+    except Exception:
+        panels[1,1].text(0.5, 0.5, 'Not enough data', ha='center')
+
+#Graph: Rat arrivals by season
+if 'season' in rat_data.columns:
+    winter_spring_rats_plot = rat_data[rat_data['season'].isin(['Winter', 'Spring'])]
+    if not winter_spring_rats_plot.empty:
+        rat_median = winter_spring_rats_plot.groupby('season')['rat_arrival_number'].median()
+        panels[1,2].bar(rat_median.index, rat_median.values)
+        panels[1,2].set_title('Median Rat Arrivals by Season')
+        panels[1,2].set_ylabel('Arrivals')
+
+#Saving final picture
+plt.tight_layout()
+plt.savefig('simple_hypothesis_graphs.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+print("HYPOTHESIS TESTING COMPLETE")

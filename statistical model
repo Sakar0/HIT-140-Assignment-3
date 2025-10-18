@@ -1,0 +1,233 @@
+# script4_statistical_modeling_renamed.py
+# ---------------------------------------------------
+# Loads cleaned data, builds models, makes 4 plots,
+# and prints a short findings summary.
+# (Filenames and outputs stay the same.)
+# ---------------------------------------------------
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import statsmodels.api as sm
+from statsmodels.formula.api import ols, logit
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import classification_report, confusion_matrix
+import warnings
+warnings.filterwarnings('ignore')
+
+print("SCRIPT 4: STATISTICAL MODELING")
+
+
+#Loading cleaned datasets
+
+bat_data = pd.read_csv('dataset1_cleaned.csv')   # dataset 1 (bats)
+rat_data = pd.read_csv('dataset2_cleaned.csv')   # dataset 2 (rats)
+
+#Ensuring 'season' has words
+
+SEASON_NAMES = {1: 'Summer', 2: 'Autumn', 3: 'Winter', 4: 'Spring'}
+if 'season' in bat_data.columns and np.issubdtype(bat_data['season'].dtype, np.number):
+    bat_data['season'] = bat_data['season'].map(SEASON_NAMES)
+
+#Building and running all models
+def build_all_models(bats: pd.DataFrame, rats: pd.DataFrame):
+    """Run logistic, linear, random forest, and interaction models (safe + simple)."""
+
+    print("1. LOGISTIC REGRESSION - Predicting Risk Behavior")
+    print("=" * 50)
+
+    #Working copy so original is untouched
+    B = bats.copy()
+
+    # Helper columns used by all models
+    B['rat_flag'] = (B['seconds_after_rat_arrival'] >= 0).astype(int)  # 1 if rat present
+    B['flag_winter'] = (B['season'] == 'Winter').astype(int) if 'season' in B.columns else 0
+    B['flag_spring'] = (B['season'] == 'Spring').astype(int) if 'season' in B.columns else 0
+
+    #Model 1: Logistic (risk 0/1)
+    risk_formula = 'risk ~ bat_landing_to_food + rat_flag + hours_after_sunset + flag_winter + flag_spring'
+    try:
+        logistic_fit = logit(risk_formula, data=B).fit(disp=False)
+        print("Logistic Regression - Risk Behavior Prediction:")
+        print(logistic_fit.summary())
+
+        #Quick odds ratios
+        print("\nKey Insights - Risk Behavior (Odds Ratios):")
+        for name, coef in logistic_fit.params.items():
+            if name != 'Intercept':
+                print(f"{name}: OR = {np.exp(coef):.3f} (p = {logistic_fit.pvalues[name]:.4f})")
+    except Exception as e:
+        print(f"Logistic regression failed: {e}")
+        logistic_fit = None
+
+    print("2. LINEAR REGRESSION - Predicting Hesitation Time")
+
+    #Model 2: Linear (hesitation time)
+    hes_formula = 'bat_landing_to_food ~ risk + rat_flag + hours_after_sunset + flag_winter + flag_spring'
+    try:
+        linear_fit = ols(hes_formula, data=B).fit()
+        print("Linear Regression - Hesitation Time Prediction:")
+        print(linear_fit.summary())
+
+        print("\nModel Diagnostics:")
+        print(f"R-squared: {linear_fit.rsquared:.3f}")
+        print(f"Adjusted R-squared: {linear_fit.rsquared_adj:.3f}")
+    except Exception as e:
+        print(f"Linear regression failed: {e}")
+        linear_fit = None
+
+    print("3. RANDOM FOREST - Feature Importance")
+
+    #Model 3: Random Forest (risk)
+    rf_features = ['bat_landing_to_food', 'rat_flag', 'hours_after_sunset', 'flag_winter', 'flag_spring']
+    X_all = B[rf_features].copy().fillna(B[rf_features].median(numeric_only=True))
+    y_all = B['risk']
+
+    X_train, X_test, y_train, y_test = train_test_split(X_all, y_all, test_size=0.3, random_state=42)
+
+    forest_model = RandomForestClassifier(n_estimators=100, random_state=42)
+    forest_model.fit(X_train, y_train)
+
+    print("Random Forest - Risk Prediction Performance:")
+    y_hat_rf = forest_model.predict(X_test)
+    print(classification_report(y_test, y_hat_rf))
+
+    #Feature importances table
+    importance_table = (
+        pd.DataFrame({'feature': rf_features, 'importance': forest_model.feature_importances_})
+        .sort_values('importance', ascending=False)
+    )
+    print("Feature Importance for Risk Prediction:")
+    print(importance_table)
+
+    print("\n" + "=" * 50)
+    print("4. SEASONAL INTERACTION MODELS")
+    print("=" * 50)
+
+    #Model 4: Logistic with season interactions
+    try:
+        if 'season' in B.columns:
+            inter_formula = 'risk ~ bat_landing_to_food * season + rat_flag * season + hours_after_sunset'
+            interaction_fit = logit(inter_formula, data=B).fit(disp=False, maxiter=1000)
+            print("Interaction Model - Season Effects:")
+            print("Model converged:", interaction_fit.mle_retvals.get('converged', 'NA'))
+
+            maybe_sig = interaction_fit.pvalues[interaction_fit.pvalues < 0.1]
+            if len(maybe_sig) > 0:
+                print("\nPotentially Important (p < 0.1):")
+                for var, p in maybe_sig.items():
+                    print(f"{var}: p = {p:.4f}")
+            else:
+                print("\nNo interactions under p < 0.1")
+        else:
+            print("No 'season' column available for interaction model.")
+            interaction_fit = None
+    except Exception as e:
+        print(f"Interaction model failed: {e}")
+        interaction_fit = None
+
+    # Returning pieces needed for plots plus summary
+    return {
+        'logistic_model': logistic_fit,
+        'linear_model': linear_fit,
+        'random_forest': forest_model,
+        'feature_importance': importance_table
+    }
+
+#Running models
+model_bundle = build_all_models(bat_data, rat_data)
+
+#Making the plots (2x2)
+chart, plots = plt.subplots(2, 2, figsize=(15, 12))
+
+#Plot 1: Feature importance
+if 'feature_importance' in model_bundle and model_bundle['feature_importance'] is not None:
+    imp_tbl = model_bundle['feature_importance']
+    plots[0,0].barh(imp_tbl['feature'], imp_tbl['importance'])
+    plots[0,0].invert_yaxis()
+    plots[0,0].set_title('Random Forest - Feature Importance')
+    plots[0,0].set_xlabel('Importance Score')
+
+#Plot 2: Actual vs Predicted for linear model
+if 'linear_model' in model_bundle and model_bundle['linear_model'] is not None:
+    lin = model_bundle['linear_model']
+    y_pred_lin = lin.predict()
+    plots[0,1].scatter(y_pred_lin, bat_data['bat_landing_to_food'], alpha=0.5)
+    plots[0,1].plot([y_pred_lin.min(), y_pred_lin.max()],
+                    [y_pred_lin.min(), y_pred_lin.max()], 'r--')  # 45-degree line
+    plots[0,1].set_xlabel('Predicted Hesitation Time')
+    plots[0,1].set_ylabel('Actual Hesitation Time')
+    plots[0,1].set_title(f'Linear Model Fit (R² = {lin.rsquared:.3f})')
+else:
+    plots[0,1].text(0.5, 0.5, 'Linear model not available', ha='center')
+
+#Plot 3: Seasonal risk behavior with CIs
+if 'season' in bat_data.columns:
+    season_stats = bat_data.groupby('season')['risk'].agg(['mean', 'sem', 'count'])
+    season_stats['sem'] = season_stats['sem'].fillna(0)
+    season_stats['ci'] = 1.96 * season_stats['sem']
+    plots[1,0].bar(season_stats.index, season_stats['mean'], yerr=season_stats['ci'], capsize=5)
+    plots[1,0].set_title('Risk Behavior by Season (with 95% CI)')
+    plots[1,0].set_ylabel('Proportion of Risk-Taking')
+else:
+    plots[1,0].text(0.5, 0.5, 'No season in Dataset1', ha='center')
+
+#Plot 4: Significant odds ratios (p < 0.1)
+if 'logistic_model' in model_bundle and model_bundle['logistic_model'] is not None:
+    logit_fit = model_bundle['logistic_model']
+    coef_table = pd.DataFrame({
+        'variable': logit_fit.params.index,
+        'odds_ratio': np.exp(logit_fit.params.values),
+        'p_value': logit_fit.pvalues.values
+    })
+    coef_table = coef_table[coef_table['variable'] != 'Intercept']
+    sig_only = coef_table[coef_table['p_value'] < 0.1]
+
+    if len(sig_only) > 0:
+        plots[1,1].barh(sig_only['variable'], sig_only['odds_ratio'])
+        plots[1,1].axvline(x=1, color='red', linestyle='--', alpha=0.5)
+        plots[1,1].invert_yaxis()
+        plots[1,1].set_title('Significant Odds Ratios (p < 0.1)')
+        plots[1,1].set_xlabel('Odds Ratio')
+    else:
+        plots[1,1].text(0.5, 0.5, 'No significant predictors\nat p < 0.1', ha='center', va='center')
+        plots[1,1].set_title('Significant Odds Ratios')
+else:
+    plots[1,1].text(0.5, 0.5, 'Logistic model not available', ha='center')
+
+plt.tight_layout()
+#keeping the original file name exactly the same
+plt.savefig('statistical_modeling_results.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+print("STATISTICAL MODELING COMPLETE")
+
+#Key findings summary
+print("\n" + "=" * 60)
+print("KEY FINDINGS SUMMARY")
+print("=" * 60)
+
+if 'feature_importance' in model_bundle and model_bundle['feature_importance'] is not None:
+    print("\nMost Important Predictors of Risk Behavior:")
+    print(model_bundle['feature_importance'].head(3))
+
+if 'logistic_model' in model_bundle and model_bundle['logistic_model'] is not None:
+    print("\nLogistic Regression Insights (p < 0.05):")
+    best_logit = model_bundle['logistic_model']
+    low_p = best_logit.pvalues[best_logit.pvalues < 0.05].index
+    for nm in low_p:
+        if nm != 'Intercept':
+            print(f"- {nm}: OR = {np.exp(best_logit.params[nm]):.3f} (p = {best_logit.pvalues[nm]:.4f})")
+
+print("\nSeasonal Patterns:")
+if 'season' in bat_data.columns:
+    winter_mean = bat_data[bat_data['season'] == 'Winter']['risk'].mean() if (bat_data['season'] == 'Winter').any() else np.nan
+    spring_mean = bat_data[bat_data['season'] == 'Spring']['risk'].mean() if (bat_data['season'] == 'Spring').any() else np.nan
+    print(f"- Winter risk-taking: {winter_mean:.3f}" if pd.notnull(winter_mean) else "- Winter risk-taking: NA")
+    print(f"- Spring risk-taking: {spring_mean:.3f}" if pd.notnull(spring_mean) else "- Spring risk-taking: NA")
+    if pd.notnull(winter_mean) and pd.notnull(spring_mean):
+        print(f"- Difference: {spring_mean - winter_mean:.3f}")
+else:
+    print("No 'season' column in Dataset1")

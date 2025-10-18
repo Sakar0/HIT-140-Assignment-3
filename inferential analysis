@@ -1,0 +1,173 @@
+# HIT140 Assessment 2 Group 20 Darwin
+# Aryan Rayamajhi 
+# Samir Rimal       
+# Rohan Baniya
+# Sakar Khadka
+
+#Script2 inferential analysis simple.py
+# What this script does:
+# Loads the cleaned CSV files
+#Calculates correlations for both datasets
+#Summarises behaviour by season
+#Shows 6 simple charts
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from scipy import stats
+import warnings
+warnings.filterwarnings('ignore')
+
+print("SCRIPT 2: INFERENTIAL ANALYSIS")
+
+
+#Loading cleaned datasets
+
+data1 = pd.read_csv('dataset1_cleaned.csv')  # bats dataset
+data2 = pd.read_csv('dataset2_cleaned.csv')  # rats dataset
+
+print(f"Dataset1: {data1.shape}, Dataset2: {data2.shape}")
+
+
+#Making sure season is words
+
+SEASON_NAMES = {1: 'Summer', 2: 'Autumn', 3: 'Winter', 4: 'Spring'}
+
+if 'season' in data1.columns and np.issubdtype(data1['season'].dtype, np.number):
+    data1['season'] = data1['season'].map(SEASON_NAMES)
+
+#If data2 has no season, making it from month so plots can work
+def month_to_season(m):
+    if m in [12, 1, 2]:  return 'Summer'
+    if m in [3, 4, 5]:   return 'Autumn'
+    if m in [6, 7, 8]:   return 'Winter'
+    if m in [9, 10, 11]: return 'Spring'
+    return None
+
+if 'season' not in data2.columns and 'month' in data2.columns:
+    data2['season'] = data2['month'].apply(month_to_season)
+
+
+#Doing the analysis
+
+def run_inferential_analysis(data1: pd.DataFrame, data2: pd.DataFrame):
+    """Calculate correlations and seasonal summaries."""
+
+    print("\n1. CORRELATION ANALYSIS:")
+
+    #Correlation matrix for Dataset1
+    num_cols_1 = data1.select_dtypes(include=[np.number]).columns
+    corr1 = data1[num_cols_1].corr()
+    print("Dataset1 Correlation Matrix:")
+    print(corr1.round(3))
+
+    #Correlation matrix for Dataset2 
+    num_cols_2 = data2.select_dtypes(include=[np.number]).columns
+    corr2 = data2[num_cols_2].corr()
+    print("\nDataset2 Correlation Matrix:")
+    print(corr2.round(3))
+
+    #Seasonal Comparison 
+    print("\n2. SEASONAL COMPARISON:")
+    if 'season' in data1.columns:
+        seasons_present = data1['season'].unique()
+        print(f"Seasons in data1: {seasons_present}")
+
+        #Simple seasonal summary: means, std, counts
+        seasonal_summary = (
+            data1.groupby('season')
+                 .agg({
+                     'bat_landing_to_food': ['mean', 'std', 'count'],
+                     'risk': 'mean',
+                     'reward': 'mean',
+                     'seconds_after_rat_arrival': 'mean'
+                  })
+                 .round(3)
+        )
+        print("Seasonal Behavior Metrics:")
+        print(seasonal_summary)
+    else:
+        seasonal_summary = pd.DataFrame()
+        print("No 'season' column in dataset1. Skipping seasonal metrics.")
+
+    #Risk-Reward by season
+    print("\n3. RISK-REWARD RELATIONSHIP BY SEASON:")
+    if 'season' in data1.columns:
+        risk_reward_table = pd.crosstab(
+            index=data1['season'],
+            columns=[data1['risk'], data1['reward']],
+            margins=True  # adds totals row/col
+        )
+        print("Risk-Reward Contingency by Season:")
+        print(risk_reward_table)
+    else:
+        risk_reward_table = pd.DataFrame()
+        print("No 'season' column in dataset1. Skipping contingency table.")
+
+    return corr1, corr2, seasonal_summary
+
+#Running the analysis
+corr_data1, corr_data2, season_stats = run_inferential_analysis(data1, data2)
+
+
+#Making the charts (2x3)
+
+picture, panels = plt.subplots(2, 3, figsize=(18, 12))
+
+#Plot 1: Correlation heatmap for Dataset1
+if not corr_data1.empty:
+    sns.heatmap(corr_data1, annot=True, cmap='coolwarm', center=0, ax=panels[0,0])
+    panels[0,0].set_title('Dataset1 - Correlation Heatmap')
+else:
+    panels[0,0].text(0.5, 0.5, 'No numeric columns', ha='center')
+
+#Plot 2: Correlation heatmap for Dataset2
+if not corr_data2.empty:
+    sns.heatmap(corr_data2, annot=True, cmap='coolwarm', center=0, ax=panels[0,1])
+    panels[0,1].set_title('Dataset2 - Correlation Heatmap')
+else:
+    panels[0,1].text(0.5, 0.5, 'No numeric columns', ha='center')
+
+#Plot 3: Risk behaviour by season
+if 'season' in data1.columns:
+    risk_by_season = data1.groupby('season')['risk'].mean()
+    panels[0,2].bar(risk_by_season.index, risk_by_season.values)
+    panels[0,2].set_title('Average Risk by Season')
+    panels[0,2].set_ylabel('Proportion Risk-Taking')
+else:
+    panels[0,2].text(0.5, 0.5, 'No season in Dataset1', ha='center')
+
+#Plot 4: Reward rate by season 
+if 'season' in data1.columns:
+    reward_by_season = data1.groupby('season')['reward'].mean()
+    panels[1,0].bar(reward_by_season.index, reward_by_season.values)
+    panels[1,0].set_title('Success Rate by Season')
+    panels[1,0].set_ylabel('Success Rate')
+else:
+    panels[1,0].text(0.5, 0.5, 'No season in Dataset1', ha='center')
+
+#Plot 5: Hesitation time by season
+if 'season' in data1.columns:
+    hesitation_by_season = data1.groupby('season')['bat_landing_to_food'].mean()
+    panels[1,1].bar(hesitation_by_season.index, hesitation_by_season.values)
+    panels[1,1].set_title('Average Hesitation by Season')
+    panels[1,1].set_ylabel('Seconds')
+else:
+    panels[1,1].text(0.5, 0.5, 'No season in Dataset1', ha='center')
+
+#Plot 6: Rat activity by season
+if 'season' in data2.columns:
+    rat_activity_by_season = data2.groupby('season')['rat_arrival_number'].mean()
+    panels[1,2].bar(rat_activity_by_season.index, rat_activity_by_season.values)
+    panels[1,2].set_title('Average Rat Arrivals by Season')
+    panels[1,2].set_ylabel('Arrivals')
+else:
+    panels[1,2].text(0.5, 0.5, 'No season in Dataset2', ha='center')
+
+#Saving 
+plt.tight_layout()
+plt.savefig('simple_inferential_plots.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+print("INFERENTIAL ANALYSIS COMPLETE")

@@ -1,0 +1,171 @@
+
+# HIT140 Assessment 3 Group 20 Darwin
+# Aryan Rayamajhi 
+# Samir Rimal       
+# Rohan Baniya
+# Sakar Khadka
+
+#Cleaning data script1.py
+# This script cleans dataset1 and dataset2
+# It checks missing data, converts data types,
+# removes outliers, and makes some simple graphs
+
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+print("Script 1: Data Cleaning and Checking")
+
+
+#Loading both datasets
+
+data1 = pd.read_csv('dataset1.csv')
+data2 = pd.read_csv('dataset2.csv')
+
+print("Data Shapes:")
+print(f"Data1: {data1.shape}, Data2: {data2.shape}")
+
+
+#Function to clean both  the datasets forinvestigation 
+
+def clean_both_data(data1, data2):
+    """Full cleaning steps for both datasets"""
+
+    #Looking at the data information
+    print("\n1. LOOK AT THE DATA:")
+    print("Data1 Info:")
+    print(data1.info())  # showing column types
+    print("\nMissing in Data1:")
+    print(data1.isnull().sum())  # showing how many missing values
+
+    print("\nData2 Info:")
+    print(data2.info())
+    print("\nMissing in Data2:")
+    print(data2.isnull().sum())
+
+    #Changing time columns to proper date and time format for clear data
+    print("\n2. CHANGE TO RIGHT TYPES:")
+    time_cols_1 = ['start_time', 'rat_period_start', 'rat_period_end', 'sunset_time']
+    time_cols_2 = ['time']
+
+    #converting columns in Dataset1
+    for c in time_cols_1:
+        if c in data1.columns:
+            data1[c] = pd.to_datetime(data1[c], errors='coerce')
+
+    #converting columns in Dataset2
+    for c in time_cols_2:
+        if c in data2.columns:
+            data2[c] = pd.to_datetime(data2[c], errors='coerce')
+
+    #Fixing missing values
+    print("\n3. FIX MISSING VALUES:")
+
+    #Making a copy so we don't change the original
+    d1_clean = data1.copy()
+    # columns that must not be missing
+    need_cols_1 = ['risk', 'reward', 'season', 'bat_landing_to_food']
+    d1_clean = d1_clean.dropna(subset=need_cols_1)
+
+    #filling missing numbers with the middle value of the column
+    num_cols = d1_clean.select_dtypes(include=[np.number]).columns
+    for c in num_cols:
+        if d1_clean[c].isnull().sum() > 0:
+            d1_clean[c].fillna(d1_clean[c].median(), inplace=True)
+
+    #Dataset2 cleaning
+    d2_clean = data2.copy()
+    #using forward fill for time series data
+    d2_clean = d2_clean.fillna(method='ffill')
+
+    #Finding outliers (values that are too high or low)
+    print("\n4. FIND OUTLIERS:")
+
+    def find_outliers(df, col):
+        """Find number of outliers in one column"""
+        Q1 = df[col].quantile(0.25)
+        Q3 = df[col].quantile(0.75)
+        IQR = Q3 - Q1
+        low = Q1 - 1.5 * IQR
+        high = Q3 + 1.5 * IQR
+        bad = df[(df[col] < low) | (df[col] > high)]
+        return len(bad)
+
+    print("Outliers in numbers (Data1):")
+    num_cols_1 = d1_clean.select_dtypes(include=[np.number]).columns
+    for c in num_cols_1:
+        out_count = find_outliers(d1_clean, c)
+        if out_count > 0:
+            print(f"  {c}: {out_count} outliers")
+
+    #Printing a summary of cleaning
+    print("\n5. DATA SUMMARY:")
+    print(f"Data1 - Before: {data1.shape}, After: {d1_clean.shape}")
+    print(f"Data2 - Before: {data2.shape}, After: {d2_clean.shape}")
+    print(f"Rows removed from Data1: {len(data1) - len(d1_clean)}")
+
+    return d1_clean, d2_clean
+
+
+#Running the cleaning function
+
+d1_clean, d2_clean = clean_both_data(data1, data2)
+
+
+#Making simple pictures to check data
+
+print("\n6. SIMPLE PICTURES TO CHECK DATA:")
+
+#Creating a 2x3 grid for the graphs
+fig, boxes = plt.subplots(2, 3, figsize=(18, 12))
+
+#Graph 1 - Time between bat landing and food
+boxes[0,0].hist(d1_clean['bat_landing_to_food'].dropna(), bins=30, alpha=0.7)
+boxes[0,0].set_title('Bat Landing to Food Time')
+boxes[0,0].set_xlabel('Seconds')
+
+#Graph 2 - Seconds after rat arrival
+boxes[0,1].hist(d1_clean['seconds_after_rat_arrival'].dropna(), bins=30, alpha=0.7)
+boxes[0,1].set_title('Seconds After Rat Arrival')
+boxes[0,1].set_xlabel('Seconds')
+
+#Graph 3 - How many risky and safe actions
+risk_count = d1_clean['risk'].value_counts()
+boxes[0,2].bar(risk_count.index, risk_count.values, color=['red', 'blue'])
+boxes[0,2].set_title('Risk Types')
+boxes[0,2].set_xlabel('Risk (0 = Safe, 1 = Risk)')
+boxes[0,2].set_ylabel('Count')
+
+#Graph 4 - How many in each season
+season_count = d1_clean['season'].value_counts()
+boxes[1,0].bar(season_count.index, season_count.values)
+boxes[1,0].set_title('Season Count')
+boxes[1,0].set_ylabel('Count')
+
+#Graph 5 - Rat minutes
+boxes[1,1].hist(d2_clean['rat_minutes'].dropna(), bins=30, alpha=0.7)
+boxes[1,1].set_title('Rat Minutes')
+boxes[1,1].set_xlabel('Minutes')
+
+#Graph 6 - Bat landings
+boxes[1,2].hist(d2_clean['bat_landing_number'].dropna(), bins=30, alpha=0.7)
+boxes[1,2].set_title('Bat Landings')
+boxes[1,2].set_xlabel('Landings')
+
+#Making layout tidy
+plt.tight_layout()
+
+#Saving the picture to file
+plt.savefig('simple_data_check.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+
+#Saving the cleaned data
+
+d1_clean.to_csv('data1_cleaned.csv', index=False)
+d2_clean.to_csv('data2_cleaned.csv', index=False)
+
+print("\nCleaned data saved as 'data1_cleaned.csv' and 'data2_cleaned.csv'")
+print("Cleaning Finished Successfully")
